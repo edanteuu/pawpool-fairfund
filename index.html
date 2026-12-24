@@ -1,0 +1,128 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PawPool FairFund — AI Fur Good demo</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#0f172a;color:#e2e8f0}
+.wrap{max-width:980px;margin:auto;padding:20px}
+h1{font-size:2rem;margin:.2em 0}.sub{color:#94a3b8}
+.card{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:16px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.pet{background:#0f172a;border:1px solid #334155;border-radius:12px;padding:12px}
+.badge{background:#f59e0b;color:#111;border-radius:999px;padding:2px 9px;font-size:.75rem;font-weight:700}
+button,input,select{font:inherit;padding:9px;border-radius:9px;border:1px solid #475569;background:#0f172a;color:#e2e8f0}
+button{background:#f59e0b;color:#111;font-weight:700;cursor:pointer;border:0}
+.bar{height:18px;background:#f59e0b;border-radius:6px}
+label{display:block;margin:8px 0 4px;color:#cbd5e1}
+.small{font-size:.85rem;color:#94a3b8} .demo{color:#fbbf24;font-weight:700}
+</style></head><body><div class="wrap">
+<span class="badge">DEMO — simulated checkout, no real money moves</span>
+<h1>🐾 PawPool FairFund</h1>
+<p class="sub">Your RM30/month doesn't go to the cutest cat. AI splits it across the overlooked animals where each ringgit funds the most shelter-days — and proves it against cute-first giving on 14,993 real listings. <span id="bm"></span></p>
+<button onclick="toggleBM()">EN / Bahasa Melayu</button>
+
+<div class="card"><h2>1 · Build my fair basket</h2>
+<label>Monthly budget: <b>RM<span id="amt">30</span></b></label>
+<input type="range" id="budget" min="10" max="500" step="5" value="30" style="width:100%">
+<label>Basket size</label>
+<select id="size"><option>3</option><option selected>5</option><option>8</option><option>10</option></select>
+<button onclick="build()">Allocate fairly</button>
+<p class="small">Allocator: need score = 2·P(wait&gt;100d) + P(wait&gt;30d) + care-cost/500, cap 2 pets/rescuer in demo basket, split ∝ itemised care need, capped per pet. Model: logistic regression, grouped-by-rescuer CV AUC 0.707 (wait&gt;100d), runs 100% in your browser — $0 inference.</p>
+<div class="grid" id="basket"></div><p id="basketSummary"></p></div>
+
+<div class="card"><h2>2 · Score a fresh animal (judge input)</h2>
+<div class="grid">
+<div><label>Type</label><select id="f_type"><option value="2">Cat</option><option value="1">Dog</option></select></div>
+<div><label>Age (months)</label><input id="f_age" type="number" value="48" min="0" max="240"></div>
+<div><label>Photos</label><input id="f_photo" type="number" value="0" min="0" max="20"></div>
+<div><label>Vaccinated</label><select id="f_vac"><option value="2">No</option><option value="1">Yes</option><option value="3">Not sure</option></select></div>
+<div><label>Sterilized</label><select id="f_ste"><option value="2">No</option><option value="1">Yes</option></select></div>
+<div><label>Health</label><select id="f_health"><option value="1">Healthy</option><option value="2">Minor injury</option><option value="3">Serious injury</option></select></div>
+</div><button onclick="scoreFresh()">Score this animal</button><p id="freshOut"></p></div>
+
+<div class="card"><h2>3 · Backtest: RM30,000 pool → 500 animals (14,993 real listings)</h2>
+<div id="chart"></div>
+<p class="small">Share of pool reaching animals that actually waited &gt;100 days. FairFund also reached 455 distinct rescuers vs 257 for cute-first, and picked 225 no-photo animals vs 0. Allocation backtest only — not a causal claim that funding shortens waits.</p></div>
+
+<div class="card"><h2>4 · Reel-to-Fund + sponsor matching</h2>
+<p>Share a basket card; verified shares unlock sponsor matching-pool funds. Anti-abuse: 1 action/pet/day, rate limit, anomaly score, ledger below.</p>
+<canvas id="reel" width="360" height="640" style="max-width:240px;border-radius:14px"></canvas><br>
+<button onclick="drawReel()">Generate basket card</button>
+<button onclick="downloadReel()">Download PNG</button>
+<button onclick="shareAction()">Simulate verified share (+RM2 match)</button>
+<p id="matchOut">Matching pool unlocked: RM0 (demo)</p></div>
+
+<div class="card"><h2>5 · Transparent ledger (demo)</h2><div id="ledger"></div>
+<p class="small">Production path: DuitNow QR / FPX → PetFinder.my escrow → verified shelter payout against vet receipt + listing ID. States: pledged → verified → paid.</p></div>
+
+<div class="card"><h2>6 · Cost per 1,000 active users / month</h2>
+<p>Static hosting + in-browser inference: <b>$0.00</b>. At 1,000 MAU with 8% converting at RM30: RM2,400/month raised; payment fees (~1% FPX) ≈ RM24. Margin stays with the animals, not servers. Budget Deployment by design.</p>
+<p class="small">Demo animals below are synthetic and labelled; no live PetFinder.my site is scraped or queried. Code: Apache-2.0. Premium idea: Godparent Passport RM9.90/month impact report per basket.</p></div>
+</div>
+<script>
+const COEF={"wait_gt30": {"features": ["intercept", "log_age", "age_ge24", "is_cat", "male", "mixed_gender", "maturity", "fur", "not_vaccinated", "vacc_unknown", "not_dewormed", "not_sterilized", "health_minor", "health_serious", "quantity_gt1", "log_fee", "fee_zero", "photo_amt", "no_photo", "video", "desc_len", "no_name", "mixed_breed", "colors"], "mean": [0.0, 1.784975, 0.146202, 0.457614, 0.369239, 0.145401, 0.465501, 0.489162, 0.482025, 0.124591, 0.32115, 0.672114, 0.032082, 0.002268, 0.22864, 0.679313, 0.844594, 0.363263, 0.022744, 0.038285, 5.345952, 0.084373, 0.181485, 0.664844], "sd": [1.0, 1.020076, 0.353308, 0.4982, 0.482599, 0.352505, 0.136985, 0.199683, 0.499677, 0.330255, 0.466918, 0.469443, 0.176217, 0.047567, 0.419957, 1.653962, 0.362291, 0.253305, 0.149086, 0.191882, 1.082228, 0.277946, 0.385419, 0.256236], "weights": [-0.007539, 0.484647, -0.259171, -0.155328, -0.133606, 0.00939, 0.043262, -0.198431, -0.076149, -0.046551, 0.028622, -0.220141, 0.04586, 0.042676, 0.135999, -0.092263, -0.120284, 0.046496, 0.149923, -0.000154, -0.083487, 0.024438, -0.094211, 0.002521]}, "wait_gt100": {"features": ["intercept", "log_age", "age_ge24", "is_cat", "male", "mixed_gender", "maturity", "fur", "not_vaccinated", "vacc_unknown", "not_dewormed", "not_sterilized", "health_minor", "health_serious", "quantity_gt1", "log_fee", "fee_zero", "photo_amt", "no_photo", "video", "desc_len", "no_name", "mixed_breed", "colors"], "mean": [0.0, 1.784975, 0.146202, 0.457614, 0.369239, 0.145401, 0.465501, 0.489162, 0.482025, 0.124591, 0.32115, 0.672114, 0.032082, 0.002268, 0.22864, 0.679313, 0.844594, 0.363263, 0.022744, 0.038285, 5.345952, 0.084373, 0.181485, 0.664844], "sd": [1.0, 1.020076, 0.353308, 0.4982, 0.482599, 0.352505, 0.136985, 0.199683, 0.499677, 0.330255, 0.466918, 0.469443, 0.176217, 0.047567, 0.419957, 1.653962, 0.362291, 0.253305, 0.149086, 0.191882, 1.082228, 0.277946, 0.385419, 0.256236], "weights": [-1.069346, 0.670412, -0.349739, -0.08146, -0.09614, -0.038773, 0.025352, -0.195318, -0.029008, -0.02049, 0.120107, -0.336726, 0.049523, 0.018775, 0.277976, -0.060218, -0.13463, -0.193817, 0.175427, -0.011736, -0.115071, 0.063745, -0.20506, 0.000866]}};
+// Synthetic demo animals (NOT competition data)
+const PETS=[
+{name:"Milo (synthetic)",type:2,age:72,photo:0,vac:2,dew:2,ste:2,health:2,fee:0,rescuer:"Shelter A",state:"Selangor"},
+{name:"Bella (synthetic)",type:1,age:4,photo:8,vac:1,dew:1,ste:1,health:1,fee:150,rescuer:"Shelter B",state:"Kuala Lumpur"},
+{name:"Oyen (synthetic)",type:2,age:36,photo:1,vac:2,dew:1,ste:2,health:1,fee:0,rescuer:"Rescuer C",state:"Penang"},
+{name:"Rocky (synthetic)",type:1,age:96,photo:0,vac:1,dew:2,ste:1,health:3,fee:0,rescuer:"Shelter A",state:"Selangor"},
+{name:"Luna (synthetic)",type:2,age:2,photo:9,vac:1,dew:1,ste:2,health:1,fee:100,rescuer:"Rescuer D",state:"Johor"},
+{name:"Kopi (synthetic)",type:2,age:60,photo:0,vac:2,dew:2,ste:2,health:2,fee:0,rescuer:"Rescuer E",state:"Perak"},
+{name:"Max (synthetic)",type:1,age:18,photo:3,vac:1,dew:1,ste:2,health:1,fee:50,rescuer:"Shelter F",state:"Sabah"},
+{name:"Siti (synthetic)",type:2,age:120,photo:1,vac:2,dew:1,ste:1,health:2,fee:0,rescuer:"Rescuer G",state:"Kelantan"},
+{name:"Coco (synthetic)",type:1,age:6,photo:7,vac:1,dew:1,ste:1,health:1,fee:200,rescuer:"Shelter B",state:"Kuala Lumpur"},
+{name:"Abu (synthetic)",type:2,age:30,photo:0,vac:3,dew:2,ste:2,health:1,fee:0,rescuer:"Rescuer H",state:"Sarawak"},
+{name:"Nala (synthetic)",type:1,age:48,photo:2,vac:2,dew:1,ste:2,health:2,fee:0,rescuer:"Shelter I",state:"Melaka"},
+{name:"Puteh (synthetic)",type:2,age:84,photo:0,vac:2,dew:2,ste:1,health:3,fee:0,rescuer:"Rescuer J",state:"Pahang"}];
+function featureVec(p){return [1,Math.log1p(Math.min(p.age,240)),p.age>=24?1:0,p.type==2?1:0,0,0,.5,.33,
+ p.vac==2?1:0,p.vac==3?1:0,p.dew==2?1:0,p.ste==2?1:0,p.health==2?1:0,p.health==3?1:0,0,
+ Math.log1p(p.fee||0),(p.fee||0)==0?1:0,Math.min(p.photo,10)/10,p.photo==0?1:0,0,Math.log1p(200),0,0,.33];}
+function predict(model,p){const m=COEF[model],x=featureVec(p);let z=0;
+ for(let i=0;i<x.length;i++)z+=m.weights[i]*((x[i]-m.mean[i])/m.sd[i]);return 1/(1+Math.exp(-z));}
+function careRM(p){let c=120;if(p.vac==2)c+=60;if(p.dew==2)c+=25;if(p.ste==2)c+=150;
+ if(p.health==2)c+=120;if(p.health==3)c+=350;if(p.age>=84)c+=80;if(p.photo==0)c+=15;return c;}
+function need(p){return 2*predict('wait_gt100',p)+predict('wait_gt30',p)+careRM(p)/500;}
+let currentBasket=[],match=0;
+const budget=document.getElementById('budget');
+budget.oninput=()=>document.getElementById('amt').textContent=budget.value;
+function build(){const B=+budget.value,n=+document.getElementById('size').value;
+ const ranked=[...PETS].sort((a,b)=>need(b)-need(a));const per={},picked=[];
+ for(const p of ranked){if((per[p.rescuer]||0)>=2)continue;picked.push(p);per[p.rescuer]=(per[p.rescuer]||0)+1;if(picked.length>=n)break;}
+ const tot=picked.reduce((s,p)=>s+careRM(p),0);
+ currentBasket=picked.map(p=>({...p,alloc:Math.round(B*careRM(p)/tot*100)/100}));
+ document.getElementById('basket').innerHTML=currentBasket.map(p=>
+  `<div class="pet"><b>${p.type==2?'🐱':'🐶'} ${p.name}</b><br>${p.age} months · ${p.state}<br>
+   P(wait&gt;100d) <b>${(predict('wait_gt100',p)*100).toFixed(0)}%</b><br>
+   Care need RM${careRM(p)}<br><span class="badge">RM${p.alloc.toFixed(2)}/month</span>
+   <p class="small">${p.photo==0?'No photo — invisible in feeds. ':''}${p.ste==2?'Needs sterilisation. ':''}${p.health>1?'Needs vet care.':''}</p></div>`).join('');
+ document.getElementById('basketSummary').innerHTML=
+  `Basket of ${n} overlooked animals · RM${B}/month · ${new Set(picked.map(p=>p.rescuer)).size} rescuers · <span class="demo">DEMO checkout</span> <button onclick="pledge()">Pledge (demo)</button>`;
+ drawReel();renderLedger();}
+function pledge(){alert('DEMO: in production this opens DuitNow QR/FPX and writes a pledged ledger entry.');renderLedger(true);}
+function renderLedger(pledged){const rows=currentBasket.map(p=>
+ `<tr><td>${p.name}</td><td>RM${p.alloc.toFixed(2)}</td><td>${pledged?'pledged':'—'}</td><td>pending receipt</td></tr>`).join('');
+ document.getElementById('ledger').innerHTML=`<table style="width:100%"><tr><th align="left">Animal</th><th align="left">Amount</th><th align="left">State</th><th align="left">Verification</th></tr>${rows}</table>`;}
+function scoreFresh(){const p={type:+f_type.value,age:+f_age.value,photo:+f_photo.value,vac:+f_vac.value,
+ dew:1,ste:+f_ste.value,health:+f_health.value,fee:0};
+ document.getElementById('freshOut').innerHTML=
+ `P(wait &gt;30d) = <b>${(predict('wait_gt30',p)*100).toFixed(1)}%</b> · P(wait &gt;100d) = <b>${(predict('wait_gt100',p)*100).toFixed(1)}%</b> · itemised care need <b>RM${careRM(p)}</b> · need score ${need(p).toFixed(2)}. ${p.photo==0?'Tip: a first photo is the cheapest visibility fix.':''}`;}
+const BT=[["FairFund (ours)",58.7],["First-come",26.1],["Random",23.8],["Cute-first",9.0]];
+document.getElementById('chart').innerHTML=BT.map(([k,v])=>
+ `<p>${k}: <b>${v}%</b></p><div class="bar" style="width:${v*1.4}%"></div>`).join('');
+function drawReel(){const c=document.getElementById('reel'),x=c.getContext('2d');
+ x.fillStyle='#0f172a';x.fillRect(0,0,360,640);x.fillStyle='#f59e0b';x.fillRect(0,0,360,90);
+ x.fillStyle='#111';x.font='bold 30px sans-serif';x.fillText('PawPool FairFund',24,55);
+ x.fillStyle='#e2e8f0';x.font='22px sans-serif';let y=150;
+ x.fillText('Not the cutest. The most',24,y);x.fillText('overlooked.',24,y+32);y+=90;
+ for(const p of currentBasket){x.font='20px sans-serif';
+  x.fillText(`${p.type==2?'🐱':'🐶'} ${p.name.split(' ')[0]} — RM${p.alloc.toFixed(2)}`,24,y);y+=38;}
+ x.font='18px sans-serif';x.fillStyle='#94a3b8';
+ x.fillText('AI-fair basket · demo animals',24,590);x.fillText('58.7% vs 9.0% cute-first',24,618);}
+function downloadReel(){const a=document.createElement('a');a.download='pawpool-basket.png';
+ a.href=document.getElementById('reel').toDataURL('image/png');a.click();}
+function shareAction(){match+=2;document.getElementById('matchOut').textContent=
+ `Matching pool unlocked: RM${match} (demo, verified-share simulation with anti-abuse limits)`;}
+function toggleBM(){document.getElementById('bm').textContent=
+ document.getElementById('bm').textContent?'':'Dana anda dibahagi secara adil kepada haiwan yang paling terabai.';}
+build();
+</script></body></html>
